@@ -254,7 +254,7 @@ def set_reference(body: ReferenceIn, engine: Db):
 
 @app.get("/drift", dependencies=protected)
 def drift(model: str, version: str, period: TimeRange, engine: Db):
-    """Compare a time window with the reference: every feature, the confidence and the label."""
+    """Compare a time window with the reference: features, confidence, label and accuracy."""
     with Session(engine) as session:
         reference = session.get(Reference, (model, version))
         if reference is None:
@@ -272,6 +272,9 @@ def drift(model: str, version: str, period: TimeRange, engine: Db):
             [r.confidence for r in ref_rows], [r.confidence for r in cur_rows]
         ),
         "label": metrics.compare([r.label for r in ref_rows], [r.label for r in cur_rows]),
+        "accuracy": metrics.accuracy_drop(
+            [is_right(r) for r in ref_rows], [is_right(r) for r in cur_rows]
+        ),
         "features": {
             name: metrics.compare(
                 [r.features.get(name) for r in ref_rows], [r.features.get(name) for r in cur_rows]
@@ -281,10 +284,20 @@ def drift(model: str, version: str, period: TimeRange, engine: Db):
     }
 
 
+def is_right(row) -> bool | None:
+    return None if row.true_label is None else row.label == row.true_label
+
+
 def drift_sample(session: Session, model: str, version: str, start: float, end: float):
     """Up to DRIFT_SAMPLE rows. The SDK's ids are random, so the lowest ids are a random sample."""
     return session.execute(
-        select(Prediction.label, Prediction.confidence, Prediction.features)
+        select(
+            Prediction.label,
+            Prediction.confidence,
+            Prediction.features,
+            Label.label.label("true_label"),
+        )
+        .outerjoin(Label, Label.prediction_id == Prediction.id)
         .where(*in_window(model, version, start, end))
         .order_by(Prediction.id)
         .limit(DRIFT_SAMPLE)

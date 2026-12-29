@@ -1,0 +1,240 @@
+{
+  "no_problem": {
+    "accuracy": 0.9490125,
+    "simple_rule_alarms": 0.63,
+    "any_input_signal": {
+      "found": 0.055,
+      "median_delay": 220
+    },
+    "signals": {
+      "n_words": {
+        "found": 0.015,
+        "median_delay": 300
+      },
+      "avg_word_len": {
+        "found": 0.025,
+        "median_delay": 220
+      },
+      "tokens_per_word": {
+        "found": 0.01,
+        "median_delay": 280.0
+      },
+      "confidence": {
+        "found": 0.005,
+        "median_delay": 20
+      },
+      "label": {
+        "found": 0.0,
+        "median_delay": null
+      },
+      "accuracy": {
+        "found": 0.0,
+        "median_delay": null
+      }
+    }
+  },
+  "typos": {
+    "accuracy": 0.8535625,
+    "simple_rule_alarms": 1.0,
+    "any_input_signal": {
+      "found": 1.0,
+      "median_delay": 80.0
+    },
+    "signals": {
+      "n_words": {
+        "found": 0.015,
+        "median_delay": 300
+      },
+      "avg_word_len": {
+        "found": 0.025,
+        "median_delay": 220
+      },
+      "tokens_per_word": {
+        "found": 1.0,
+        "median_delay": 80.0
+      },
+      "confidence": {
+        "found": 1.0,
+        "median_delay": 140.0
+      },
+      "label": {
+        "found": 0.075,
+        "median_delay": 300
+      },
+      "accuracy": {
+        "found": 0.99,
+        "median_delay": 140.0
+      }
+    }
+  },
+  "cut_off": {
+    "accuracy": 0.7950125,
+    "simple_rule_alarms": 1.0,
+    "any_input_signal": {
+      "found": 1.0,
+      "median_delay": 40.0
+    },
+    "signals": {
+      "n_words": {
+        "found": 1.0,
+        "median_delay": 40.0
+      },
+      "avg_word_len": {
+        "found": 1.0,
+        "median_delay": 140.0
+      },
+      "tokens_per_word": {
+        "found": 1.0,
+        "median_delay": 100.0
+      },
+      "confidence": {
+        "found": 1.0,
+        "median_delay": 140.0
+      },
+      "label": {
+        "found": 0.185,
+        "median_delay": 220
+      },
+      "accuracy": {
+        "found": 1.0,
+        "median_delay": 100.0
+      }
+    }
+  },
+  "long_reviews": {
+    "accuracy": 0.8247125,
+    "simple_rule_alarms": 1.0,
+    "any_input_signal": {
+      "found": 1.0,
+      "median_delay": 40.0
+    },
+    "signals": {
+      "n_words": {
+        "found": 1.0,
+        "median_delay": 40.0
+      },
+      "avg_word_len": {
+        "found": 1.0,
+        "median_delay": 80.0
+      },
+      "tokens_per_word": {
+        "found": 1.0,
+        "median_delay": 60.0
+      },
+      "confidence": {
+        "found": 1.0,
+        "median_delay": 80.0
+      },
+      "label": {
+        "found": 0.675,
+        "median_delay": 240
+      },
+      "accuracy": {
+        "found": 1.0,
+        "median_delay": 100.0
+      }
+    }
+  },
+  "tweets": {
+    "accuracy": 0.853975,
+    "simple_rule_alarms": 1.0,
+    "any_input_signal": {
+      "found": 1.0,
+      "median_delay": 60.0
+    },
+    "signals": {
+      "n_words": {
+        "found": 1.0,
+        "median_delay": 80.0
+      },
+      "avg_word_len": {
+        "found": 1.0,
+        "median_delay": 140.0
+      },
+      "tokens_per_word": {
+        "found": 1.0,
+        "median_delay": 80.0
+      },
+      "confidence": {
+        "found": 1.0,
+        "median_delay": 80.0
+      },
+      "label": {
+        "found": 1.0,
+        "median_delay": 160.0
+      },
+      "accuracy": {
+        "found": 0.995,
+        "median_delay": 140
+      }
+    }
+  },
+  "more_positive": {
+    "accuracy": 0.952525,
+    "simple_rule_alarms": 1.0,
+    "any_input_signal": {
+      "found": 1.0,
+      "median_delay": 100.0
+    },
+    "signals": {
+      "n_words": {
+        "found": 0.09,
+        "median_delay": 250.0
+      },
+      "avg_word_len": {
+        "found": 0.06,
+        "median_delay": 220.0
+      },
+      "tokens_per_word": {
+        "found": 0.085,
+        "median_delay": 220
+      },
+      "confidence": {
+        "found": 0.68,
+        "median_delay": 240.0
+      },
+      "label": {
+        "found": 1.0,
+        "median_delay": 100.0
+      },
+      "accuracy": {
+        "found": 0.005,
+        "median_delay": 200
+      }
+    }
+  },
+  "meaning_changed": {
+    "accuracy": 0.7677125,
+    "simple_rule_alarms": 0.63,
+    "any_input_signal": {
+      "found": 0.055,
+      "median_delay": 220
+    },
+    "signals": {
+      "n_words": {
+        "found": 0.015,
+        "median_delay": 300
+      },
+      "avg_word_len": {
+        "found": 0.025,
+        "median_delay": 220
+      },
+      "tokens_per_word": {
+        "found": 0.01,
+        "median_delay": 280.0
+      },
+      "confidence": {
+        "found": 0.005,
+        "median_delay": 20
+      },
+      "label": {
+        "found": 0.0,
+        "median_delay": null
+      },
+      "accuracy": {
+        "found": 1.0,
+        "median_delay": 80.0
+      }
+    }
+  }
+}

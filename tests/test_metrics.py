@@ -84,3 +84,26 @@ def test_too_little_data_is_not_judged():
 
 def test_small_window_needs_a_bigger_psi():
     assert metrics.psi_noise_limit(10, 1000, 50) > 0.25 > metrics.psi_noise_limit(10, 1000, 1000)
+
+
+def right(count, total):
+    return [True] * count + [False] * (total - count)
+
+
+@pytest.mark.parametrize("current, level", [
+    (right(92, 100), "stable"),
+    (right(88, 100), "stable"),       # 4 points lower, but could be luck with 100 labels
+    (right(8800, 10_000), "moderate"),  # the same 4 points with many labels: real
+    (right(70, 100), "major"),
+    (right(100, 100), "stable"),      # better is not a drop
+    (right(9900, 10_000)[:29], "not_enough_data"),
+    ([None] * 500, "not_enough_data"),
+])  # fmt: skip
+def test_accuracy_drop(current, level):
+    assert metrics.accuracy_drop(right(1840, 2000), current)["level"] == level
+
+
+def test_tiny_drop_is_ignored_even_when_certain():
+    result = metrics.accuracy_drop(right(92_000, 100_000), right(91_000, 100_000))
+    assert result["p_value"] < 0.001
+    assert result["level"] == "stable"

@@ -58,6 +58,15 @@ def test_drift_against_reference(client):
     assert empty["confidence"]["level"] == "not_enough_data"
 
 
+def test_accuracy_drop_with_unchanged_inputs(client):
+    add(client, 1000, 500)
+    add(client, 2000, 100, right=False)
+    client.put("/reference", json=WHO | {"start": 1000, "end": 1500})
+    body = get(client, "/drift", start=2000, end=2100).json()
+    assert body["features"]["n_words"]["level"] == "stable"
+    assert (body["accuracy"]["level"], body["accuracy"]["drop"]) == ("major", 1.0)
+
+
 def test_drift_needs_a_reference(client):
     assert get(client, "/drift").status_code == 404
 

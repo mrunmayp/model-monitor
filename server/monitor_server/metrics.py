@@ -12,6 +12,7 @@ from scipy import stats
 MIN_CURRENT = 30  # with fewer predictions than this we don't judge drift
 MIN_REFERENCE = 100
 PSI_MODERATE, PSI_MAJOR = 0.10, 0.25  # the usual rule-of-thumb limits
+DROP_MODERATE, DROP_MAJOR = 0.02, 0.05  # accuracy lost, as a share (0.05 = 5 points)
 FALSE_ALARM_RATE = 0.001  # wanted chance that one check calls pure noise "drift"
 MAX_CATEGORIES = 20
 
@@ -90,6 +91,33 @@ def compare(reference: list, current: list) -> dict:
     return result
 
 
+def accuracy_drop(reference: list, current: list) -> dict:
+    """Is the model right less often than in the reference? Values: True, False, None (unknown).
+
+    Fisher's exact test gives the chance of a drop this big if nothing had really changed.
+    Like PSI, it takes both: too big to be luck, and big enough to matter.
+    """
+    ref, cur = _known(reference), _known(current)
+    result = {"reference": None, "current": None, "drop": None, "p_value": None}
+    if len(ref) < MIN_REFERENCE or len(cur) < MIN_CURRENT:
+        return result | {"level": "not_enough_data"}
+    ref_right, cur_right = sum(ref), sum(cur)
+    drop = ref_right / len(ref) - cur_right / len(cur)
+    table = [[ref_right, len(ref) - ref_right], [cur_right, len(cur) - cur_right]]
+    p_value = float(stats.fisher_exact(table, alternative="greater").pvalue)
+    if p_value >= FALSE_ALARM_RATE or drop < DROP_MODERATE:
+        level = "stable"
+    else:
+        level = "major" if drop >= DROP_MAJOR else "moderate"
+    return {
+        "reference": _round(ref_right / len(ref)),
+        "current": _round(cur_right / len(cur)),
+        "drop": _round(drop),
+        "p_value": p_value,
+        "level": level,
+    }
+
+
 def psi(ref_counts, cur_counts) -> float:
     """Sum over bins of (current share - reference share) * ln(current share / reference share).
     0 = identical. Adding 0.5 to every count avoids ln(0) when a bin is empty on one side."""
@@ -140,6 +168,10 @@ def _bin_counts(reference: list, current: list):
     cur_counter = Counter(map(full_bin, current))
     bins = list(ref_counter | cur_counter)
     return [ref_counter[b] for b in bins], [cur_counter[b] for b in bins]
+
+
+def _known(values: list) -> list:
+    return [v for v in values if v is not None]
 
 
 def _numbers(values: list) -> list:
