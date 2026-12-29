@@ -72,17 +72,17 @@ def compare(reference: list, current: list) -> dict:
     """Has one feature's distribution changed? Values are numbers, text, or None (missing)."""
     ref_counts, cur_counts = _bin_counts(reference, current)
     n, m = len(reference), len(current)
-    result = {"psi": None, "psi_noise_limit": None, "ks": None, "ks_p_value": None}
+    result = {"psi": None, "psi_limit": None, "ks": None, "ks_p_value": None}
     if n < MIN_REFERENCE or m < MIN_CURRENT:
         return result | {"level": "not_enough_data"}
 
     psi_value = psi(ref_counts, cur_counts)
-    limit = psi_noise_limit(len(ref_counts), n, m)
-    if psi_value <= max(limit, PSI_MODERATE):
+    limit = max(psi_noise_limit(len(ref_counts), n, m), PSI_MODERATE)
+    if psi_value <= limit:
         level = "stable"
     else:
         level = "major" if psi_value > PSI_MAJOR else "moderate"
-    result |= {"psi": _round(psi_value), "psi_noise_limit": _round(limit), "level": level}
+    result |= {"psi": _round(psi_value), "psi_limit": _round(limit), "level": level}
 
     ref_numbers, cur_numbers = _numbers(reference), _numbers(current)
     if ref_numbers and cur_numbers:

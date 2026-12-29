@@ -82,3 +82,15 @@ def test_reference_needs_enough_data(client):
 ])  # fmt: skip
 def test_bad_ranges(client, params):
     assert get(client, "/metrics", **params).status_code == 422
+
+
+def test_drift_of_the_newest_predictions_is_not_diluted_by_older_ones(client):
+    add(client, 1000, 1000)
+    assert client.put("/reference", json=WHO | {"start": 1000, "end": 2000}).is_success
+    add(client, 3000, 1000)  # healthy
+    add(client, 4000, 100, words=lambda i: 100 + i % 50)  # the problem starts
+    whole_period = get(client, "/drift", start=3000, end=4100).json()
+    newest = get(client, "/drift", last=100).json()
+    assert newest["current_predictions"] == 100
+    assert newest["features"]["n_words"]["level"] == "major"
+    assert newest["features"]["n_words"]["psi"] > whole_period["features"]["n_words"]["psi"]

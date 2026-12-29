@@ -17,20 +17,23 @@ import os
 import secrets
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from monitor_server import alerts, metrics
 from monitor_server.db import Alert, Label, Prediction, Reference, Rule, connect, insert_for
-from monitor_server.queries import drift_report, drift_sample, in_window
+from monitor_server.queries import drift_report, drift_sample, in_window, newest
 
 MAX_BATCH = 1000
 MAX_WINDOWS = 1000
 DAY = 86_400
+DASHBOARD = Path(__file__).parents[2] / "dashboard" / "dist"  # made by `npm run build`
 
 
 @asynccontextmanager
@@ -268,14 +271,26 @@ def set_reference(body: ReferenceIn, engine: Db):
 
 
 @app.get("/drift", dependencies=protected)
-def drift(model: str, version: str, period: TimeRange, engine: Db):
-    """Compare a time window with the reference: features, confidence, label and accuracy."""
+def drift(
+    model: str,
+    version: str,
+    period: TimeRange,
+    engine: Db,
+    last: int | None = Query(
+        None, ge=1, le=10_000, description="use the newest N predictions, whatever their time"
+    ),
+):
+    """Compare a time window, or the newest predictions, with the reference: features,
+    confidence, label and accuracy."""
     with Session(engine) as session:
         reference = session.get(Reference, (model, version))
         if reference is None:
             raise HTTPException(status_code=404, detail="no reference window; PUT /reference first")
         ref_rows = drift_sample(session, model, version, reference.start_ts, reference.end_ts)
-        cur_rows = drift_sample(session, model, version, *period)
+        if last is None:
+            cur_rows = drift_sample(session, model, version, *period)
+        else:  # what the alert rules look at
+            cur_rows = newest(session, model, version, last)
     return drift_report(ref_rows, cur_rows)
 
 
@@ -324,3 +339,11 @@ def list_alerts(engine: Db, only_open: bool = False, limit: int = Query(50, ge=1
         query = query.where(Alert.resolved_ts.is_(None))
     with Session(engine) as session:
         return [as_dict(alert) for alert in session.scalars(query)]
+
+
+# ---------- Dashboard ----------
+
+# Same server for the page and the API, so the browser needs no cross-origin (CORS) permission.
+# The page itself holds no data and needs no key; the endpoints it calls do.
+if DASHBOARD.is_dir():
+    app.mount("/dashboard", StaticFiles(directory=DASHBOARD, html=True), name="dashboard")

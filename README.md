@@ -1,8 +1,13 @@
 # Model monitor
 
 Finds out when a deployed ML model goes wrong: its inputs change, its confidence stops being
-trustworthy, or its accuracy drops. Work in progress: a dashboard
-comes next.
+trustworthy, or its accuracy drops.
+
+![Live demo: the texts get typos, a drift warning and an accuracy alert open, and both close after the texts are normal again](docs/demo.gif)
+
+*Breaking the model on purpose, in real time: the texts get typos, and within a few seconds a drift
+warning opens, then a critical accuracy alert. Real predictions of a compressed BERT model,
+replayed at 40 per second with their true labels; the latencies are made up.*
 
 ```
 your model's service ── SDK (background thread, batches) ──> FastAPI server ──> SQLite/Postgres
@@ -31,7 +36,7 @@ monitor.log_label(pid, "negative")  # later, when the true answer is known
 |---|---|
 | `GET /metrics` | volume, latency p50/p95, accuracy with 95% interval, calibration error; per time window |
 | `PUT /reference` | sets the healthy period that drift is measured against |
-| `GET /drift` | PSI and KS test for every feature, the confidence and the predicted label; accuracy drop |
+| `GET /drift` | PSI and KS test for every feature, the confidence and the predicted label; accuracy drop; for a period or the newest N predictions (`last`) |
 
 Drift alarms account for sample size. With 100 predictions per window, the common "PSI > 0.1" rule
 raised false alarms in 40% of simulated windows without drift; this rule did in 0.05%. The price:
@@ -52,6 +57,24 @@ A problem opens one alert, however many checks it lasts. Reminders come at most 
 and three healthy checks in a row close it. A failed webhook call is retried at the next check.
 In the live demo (`python demo/alerts_demo.py`), a typo problem that fired in 22 checks led to 4
 messages: a warning, a critical alert, and one "resolved" for each.
+
+## Dashboard
+React + TypeScript in `dashboard/`; needs Node.js. Build it once, and the server shows it at
+`localhost:8100/dashboard/` (restart the server after the first build):
+```powershell
+cd dashboard; npm ci; npm run build
+```
+It refreshes every 10 seconds. The charts are plain SVG, without a chart library. Drift is measured
+on the newest 200 predictions, like the alert rules by default, whatever period the charts show. If
+`MONITOR_API_KEY` is set, the page asks for the key.
+
+![Dashboard with one day of data](docs/dashboard.png)
+
+Two demos (both need the built dashboard and the files from `experiments/collect.py`):
+- `python demo/live_demo.py`: buttons that break the model, as in the recording above
+- `python demo/dashboard_demo.py`: one day of data with typos in the last 3 hours, as in the picture
+
+To change the page, run `npm run dev` next to the server on port 8100.
 
 ## Does it work? Problems caused on purpose
 The compressed BERT sentiment model ran on normal and on changed inputs. In 200 simulated streams
@@ -82,4 +105,4 @@ Needs the sentiment API from [bert-compression](https://github.com/mrunmayp/bert
 on port 8000. Create `demo/sst2.jsonl` with `demo/export_sst2.py`, then run `python demo/replay.py`.
 
 ## Tests
-`python -m pytest` and `ruff check .`
+`python -m pytest` and `ruff check .`; in `dashboard/`: `npm test`
