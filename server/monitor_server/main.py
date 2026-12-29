@@ -6,6 +6,10 @@ Run (from the project folder, venv active):
 Settings (environment variables):
   MONITOR_DATABASE_URL   default sqlite:///monitor.db
   MONITOR_API_KEY        if set, every request except /health needs it in the X-API-Key header
+  MONITOR_CHECK_SECONDS  how often the alert rules are checked (default 60; 0 = never)
+  MONITOR_WEBHOOK_URL    where alert messages are sent; without it they are only stored
+
+Run one server process: each process checks the rules, so two would send every message twice.
 """
 
 import math
@@ -13,26 +17,31 @@ import os
 import secrets
 import time
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
-from monitor_server import metrics
-from monitor_server.db import Label, Prediction, Reference, connect, insert_for
+from monitor_server import alerts, metrics
+from monitor_server.db import Alert, Label, Prediction, Reference, Rule, connect, insert_for
+from monitor_server.queries import drift_report, drift_sample, in_window
 
 MAX_BATCH = 1000
 MAX_WINDOWS = 1000
-DRIFT_SAMPLE = 20_000  # rows per window; more adds time but almost no precision
 DAY = 86_400
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.engine = connect(os.environ.get("MONITOR_DATABASE_URL", "sqlite:///monitor.db"))
+    interval = float(os.environ.get("MONITOR_CHECK_SECONDS", "60"))
+    webhook = os.environ.get("MONITOR_WEBHOOK_URL")
+    checker = alerts.Checker(app.state.engine, interval, webhook) if interval > 0 else None
     yield
+    if checker:
+        checker.stop()
     app.state.engine.dispose()
 
 
@@ -91,6 +100,25 @@ class ReferenceIn(BaseModel):
     version: str = Field("1", min_length=1, max_length=50)
     start: float = Field(ge=0, allow_inf_nan=False, description="Unix time, included")
     end: float = Field(gt=0, allow_inf_nan=False, description="Unix time, not included")
+
+
+class RuleIn(BaseModel):
+    model: Name
+    version: str = Field("1", min_length=1, max_length=50)
+    kind: Literal["input_drift", "accuracy_drop", "latency_p95", "silence"]
+    severity: Literal["warning", "critical"] | None = Field(None, description="default: by kind")
+    threshold: float | None = Field(
+        None, gt=0, allow_inf_nan=False, description="latency_p95: ms; silence: seconds"
+    )
+    window: int = Field(200, ge=metrics.MIN_CURRENT, le=10_000, description="newest predictions")
+    cooldown: float = Field(6 * 3600, ge=0, allow_inf_nan=False, description="seconds")
+
+    @model_validator(mode="after")
+    def check_threshold(self):
+        needs_one = self.kind in alerts.NEEDS_THRESHOLD
+        if needs_one != (self.threshold is not None):
+            raise ValueError(f"{self.kind} {'needs a' if needs_one else 'takes no'} threshold")
+        return self
 
 
 # ---------- Endpoints: data in ----------
@@ -160,20 +188,7 @@ def recent_predictions(model: str, engine: Db, limit: int = Query(50, ge=1, le=5
         .limit(limit)
     )
     with Session(engine) as session:
-        return [
-            {c.key: getattr(p, c.key) for c in Prediction.__table__.columns}
-            | {"true_label": true_label}
-            for p, true_label in session.execute(query)
-        ]
-
-
-def in_window(model: str, version: str, start: float, end: float):
-    return (
-        Prediction.model == model,
-        Prediction.version == version,
-        Prediction.ts >= start,
-        Prediction.ts < end,
-    )
+        return [as_dict(p) | {"true_label": true_label} for p, true_label in session.execute(query)]
 
 
 def time_range(
@@ -259,46 +274,53 @@ def drift(model: str, version: str, period: TimeRange, engine: Db):
         reference = session.get(Reference, (model, version))
         if reference is None:
             raise HTTPException(status_code=404, detail="no reference window; PUT /reference first")
-        window = (reference.start_ts, reference.end_ts)
-        ref_rows = drift_sample(session, model, version, *window)
+        ref_rows = drift_sample(session, model, version, reference.start_ts, reference.end_ts)
         cur_rows = drift_sample(session, model, version, *period)
-
-    names = sorted({name for row in ref_rows + cur_rows for name in row.features})
-    # .get(): a feature missing from a prediction becomes None, which counts as its own bin
-    return {
-        "reference_predictions": len(ref_rows),
-        "current_predictions": len(cur_rows),
-        "confidence": metrics.compare(
-            [r.confidence for r in ref_rows], [r.confidence for r in cur_rows]
-        ),
-        "label": metrics.compare([r.label for r in ref_rows], [r.label for r in cur_rows]),
-        "accuracy": metrics.accuracy_drop(
-            [is_right(r) for r in ref_rows], [is_right(r) for r in cur_rows]
-        ),
-        "features": {
-            name: metrics.compare(
-                [r.features.get(name) for r in ref_rows], [r.features.get(name) for r in cur_rows]
-            )
-            for name in names
-        },
-    }
+    return drift_report(ref_rows, cur_rows)
 
 
-def is_right(row) -> bool | None:
-    return None if row.true_label is None else row.label == row.true_label
+# ---------- Endpoints: alerts ----------
 
 
-def drift_sample(session: Session, model: str, version: str, start: float, end: float):
-    """Up to DRIFT_SAMPLE rows. The SDK's ids are random, so the lowest ids are a random sample."""
-    return session.execute(
-        select(
-            Prediction.label,
-            Prediction.confidence,
-            Prediction.features,
-            Label.label.label("true_label"),
-        )
-        .outerjoin(Label, Label.prediction_id == Prediction.id)
-        .where(*in_window(model, version, start, end))
-        .order_by(Prediction.id)
-        .limit(DRIFT_SAMPLE)
-    ).all()
+def as_dict(row) -> dict:
+    return {column.key: getattr(row, column.key) for column in row.__table__.columns}
+
+
+@app.post("/rules", status_code=201, dependencies=protected)
+def create_rule(body: RuleIn, engine: Db):
+    values = body.model_dump()
+    values["severity"] = body.severity or alerts.DEFAULT_SEVERITY[body.kind]
+    with Session(engine) as session, session.begin():
+        rule = Rule(**values)
+        session.add(rule)
+        session.flush()  # sends the INSERT now, so the database fills in the id
+        return as_dict(rule)
+
+
+@app.get("/rules", dependencies=protected)
+def list_rules(engine: Db):
+    with Session(engine) as session:
+        return [as_dict(rule) for rule in session.scalars(select(Rule).order_by(Rule.id))]
+
+
+@app.delete("/rules/{rule_id}", status_code=204, dependencies=protected)
+def delete_rule(rule_id: int, engine: Db):
+    """Delete a rule and close its open alert. Past alerts stay."""
+    with Session(engine) as session, session.begin():
+        rule = session.get(Rule, rule_id)
+        if rule is None:
+            raise HTTPException(status_code=404, detail="no such rule")
+        alert = alerts.open_alert(session, rule_id)
+        if alert:
+            alert.resolved_ts = time.time()
+        session.delete(rule)
+
+
+@app.get("/alerts", dependencies=protected)
+def list_alerts(engine: Db, only_open: bool = False, limit: int = Query(50, ge=1, le=500)):
+    """Alerts, newest first."""
+    query = select(Alert).order_by(Alert.id.desc()).limit(limit)
+    if only_open:
+        query = query.where(Alert.resolved_ts.is_(None))
+    with Session(engine) as session:
+        return [as_dict(alert) for alert in session.scalars(query)]

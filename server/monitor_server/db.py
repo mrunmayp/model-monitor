@@ -50,6 +50,41 @@ class Reference(Base):
     end_ts: Mapped[float] = mapped_column(Float)
 
 
+class Rule(Base):
+    """What to watch. alerts.py explains the kinds."""
+
+    __tablename__ = "alert_rules"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model: Mapped[str] = mapped_column(String(100))
+    version: Mapped[str] = mapped_column(String(50))
+    kind: Mapped[str] = mapped_column(String(30))
+    severity: Mapped[str] = mapped_column(String(10))
+    threshold: Mapped[float | None] = mapped_column(Float)
+    window: Mapped[int]  # how many of the newest predictions to look at
+    cooldown: Mapped[float] = mapped_column(Float)  # seconds between two messages
+    last_notified_ts: Mapped[float | None] = mapped_column(Float)
+
+
+class Alert(Base):
+    """One problem from start to end, however many checks it lasts."""
+
+    __tablename__ = "alerts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # No foreign key: the history stays when a rule is deleted
+    rule_id: Mapped[int] = mapped_column(index=True)
+    model: Mapped[str] = mapped_column(String(100))
+    version: Mapped[str] = mapped_column(String(50))
+    kind: Mapped[str] = mapped_column(String(30))
+    severity: Mapped[str] = mapped_column(String(10))
+    message: Mapped[str] = mapped_column(String(1000))
+    opened_ts: Mapped[float] = mapped_column(Float)
+    last_firing_ts: Mapped[float] = mapped_column(Float)
+    resolved_ts: Mapped[float | None] = mapped_column(Float)
+    firing_checks: Mapped[int]
+    healthy_checks: Mapped[int]  # healthy checks in a row since it last fired
+    notified: Mapped[bool]
+
+
 def connect(url: str) -> Engine:
     engine = create_engine(url)
     if engine.dialect.name == "sqlite":

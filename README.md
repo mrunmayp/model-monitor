@@ -1,11 +1,12 @@
 # Model monitor
 
 Finds out when a deployed ML model goes wrong: its inputs change, its confidence stops being
-trustworthy, or its accuracy drops. Work in progress: alerts and a
-dashboard come next.
+trustworthy, or its accuracy drops. Work in progress: a dashboard
+comes next.
 
 ```
 your model's service ── SDK (background thread, batches) ──> FastAPI server ──> SQLite/Postgres
+                                                               └─ alert checker ──> webhook
 ```
 
 ## Quick start (PowerShell)
@@ -35,6 +36,22 @@ monitor.log_label(pid, "negative")  # later, when the true answer is known
 Drift alarms account for sample size. With 100 predictions per window, the common "PSI > 0.1" rule
 raised false alarms in 40% of simulated windows without drift; this rule did in 0.05%. The price:
 at that size it finds only about half of the medium (0.5 sd) shifts; at 200 it finds 95%.
+
+## Alerts
+Create rules with `POST /rules`; a background thread checks them every `MONITOR_CHECK_SECONDS` and
+sends messages to `MONITOR_WEBHOOK_URL` as JSON.
+
+| Rule | Fires when | Default severity |
+|---|---|---|
+| `input_drift` | a feature, the confidence or the predicted label drifted | warning |
+| `accuracy_drop` | accuracy is clearly below the reference | critical |
+| `latency_p95` | p95 latency is above a limit | warning |
+| `silence` | no predictions for too long | critical |
+
+A problem opens one alert, however many checks it lasts. Reminders come at most once per cooldown,
+and three healthy checks in a row close it. A failed webhook call is retried at the next check.
+In the live demo (`python demo/alerts_demo.py`), a typo problem that fired in 22 checks led to 4
+messages: a warning, a critical alert, and one "resolved" for each.
 
 ## Does it work? Problems caused on purpose
 The compressed BERT sentiment model ran on normal and on changed inputs. In 200 simulated streams
