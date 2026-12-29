@@ -1,0 +1,10 @@
+-e ./sdk      # the client library (no dependencies of its own)
+fastapi
+uvicorn
+sqlalchemy>=2.0
+numpy
+scipy         # KS test and chi-square distribution
+# development
+pytest
+httpx         # FastAPI's TestClient needs it
+ruff
